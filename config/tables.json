@@ -1,0 +1,13 @@
+{
+  "base_token": "KAP9bQbL6aUZuYs0dODckBWXnyg",
+  "task_table_id": "tbllqPIA8gLHbCv0",
+  "task_fields": {
+    "raw_file": "原始数据连接",
+    "paradigm": "实验范式",
+    "subject": "实验对象",
+    "device": "实验采集设备",
+    "date": "日期"
+  },
+  "pipeline_version": "V13.0",
+  "table_ids": {}
+}

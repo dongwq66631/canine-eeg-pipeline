@@ -1,0 +1,1 @@
+[{"type": "text", "name": "paradigm_id"}, {"type": "text", "name": "segmentation_strategy"}, {"type": "number", "name": "window_sec"}, {"type": "text", "name": "grouping_key"}, {"type": "text", "name": "output_naming_pattern"}, {"type": "checkbox", "name": "needs_averaging"}]

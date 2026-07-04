@@ -1,0 +1,51 @@
+{
+  "processing_results": {
+    "name": "processing_results",
+    "fields": [
+      {"type": "text", "name": "task_record_id"},
+      {"type": "text", "name": "raw_file"},
+      {"type": "text", "name": "run_id"},
+      {"type": "text", "name": "pipeline_version"},
+      {"type": "datetime", "name": "processed_at", "style": {"format": "yyyy/MM/dd HH:mm"}},
+      {"type": "select", "name": "correction_status", "options": [{"name": "pass"}, {"name": "partial"}, {"name": "degraded_raw_fallback"}]},
+      {"type": "number", "name": "qc_score"},
+      {"type": "text", "name": "paradigm"},
+      {"type": "text", "name": "subject_id"},
+      {"type": "text", "name": "montage_id"},
+      {"type": "text", "name": "bad_channels"},
+      {"type": "text", "name": "segment_file"},
+      {"type": "text", "name": "feature_file"},
+      {"type": "text", "name": "review_recommended"},
+      {"type": "text", "name": "notes"}
+    ]
+  },
+  "device_registry": {
+    "name": "device_registry",
+    "fields": [
+      {"type": "text", "name": "device_label"},
+      {"type": "text", "name": "device_id"},
+      {"type": "number", "name": "channel_count"},
+      {"type": "text", "name": "channel_names"},
+      {"type": "text", "name": "channel_index_mapping"},
+      {"type": "checkbox", "name": "has_imu"},
+      {"type": "text", "name": "imu_channel_names"},
+      {"type": "select", "name": "recording_type", "options": [{"name": "referential"}, {"name": "bipolar"}]},
+      {"type": "text", "name": "unit"},
+      {"type": "number", "name": "fs"},
+      {"type": "number", "name": "notch_freq"},
+      {"type": "text", "name": "symmetric_pairs"},
+      {"type": "select", "name": "source", "options": [{"name": "auto_generated"}, {"name": "manual"}]}
+    ]
+  },
+  "paradigm_registry": {
+    "name": "paradigm_registry",
+    "fields": [
+      {"type": "text", "name": "paradigm_id"},
+      {"type": "text", "name": "segmentation_strategy"},
+      {"type": "number", "name": "window_sec"},
+      {"type": "text", "name": "grouping_key"},
+      {"type": "text", "name": "output_naming_pattern"},
+      {"type": "checkbox", "name": "needs_averaging"}
+    ]
+  }
+}
