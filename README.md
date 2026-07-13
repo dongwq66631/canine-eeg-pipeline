@@ -4,10 +4,14 @@
 
 ## 任务来源
 
-- Base: `KAP9bQbL6aUZuYs0dODckBWXnyg`
-- 任务表: `tbllqPIA8gLHbCv0`（只读）
+- 任务 Base: `KAP9bQbL6aUZuYs0dODckBWXnyg`
+- 打开链接（租户域名，不要用 www.feishu.cn）: https://lcnqf6zcpsft.feishu.cn/base/KAP9bQbL6aUZuYs0dODckBWXnyg
+- Wiki 导航页（在「实验记录」子节点下）: https://lcnqf6zcpsft.feishu.cn/wiki/U7Q2wWmOiil9DskogwFcwJT3n7d
+- 任务表: `tbllqPIA8gLHbCv0`（实验记录(任务表)，只读）
 - 原始文件列: `原始数据连接`
 - 元数据: `实验范式` / `实验对象` / `实验采集设备`
+
+Wiki「实验记录」(Sheet) 与 Pipeline Base 是**两个不同资源**；结果表 `processing_results` / `device_registry` / `paradigm_registry` 在 Base 内，不在 Sheet 里。
 
 ## 一次性环境准备
 

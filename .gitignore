@@ -1,7 +1,41 @@
-output/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Large / sensitive data — NEVER commit raw EEG or intermediates
 data/downloads/
 data/cache/
-__pycache__/
-*.pyc
-.venv/
+output/
+runs/
+*.mat
+*.h5
+*.hdf5
+
+# Editor / OS
+.idea/
+.vscode/
+.cursor/
+.DS_Store
+Thumbs.db
+
+# Local auth / transient artifacts (do NOT share)
+feishu_auth_qr.png
+
+# Test / coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local env overrides
 .env
+*.local.json

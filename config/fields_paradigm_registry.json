@@ -1,1 +1,8 @@
-[{"type": "text", "name": "paradigm_id"}, {"type": "text", "name": "segmentation_strategy"}, {"type": "number", "name": "window_sec"}, {"type": "text", "name": "grouping_key"}, {"type": "text", "name": "output_naming_pattern"}, {"type": "checkbox", "name": "needs_averaging"}]
+[
+  {"type": "text", "name": "范式ID"},
+  {"type": "text", "name": "分段策略"},
+  {"type": "number", "name": "窗口秒数"},
+  {"type": "text", "name": "分组键"},
+  {"type": "text", "name": "输出命名模式"},
+  {"type": "checkbox", "name": "需要平均"}
+]

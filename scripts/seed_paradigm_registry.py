@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from canine_eeg.config import load_config
 from canine_eeg.feishu_client import batch_create_records
 from canine_eeg.output import DEFAULT_PARADIGMS
+from canine_eeg.result_fields import to_paradigm_row
 
 
 def main() -> int:
@@ -20,17 +21,9 @@ def main() -> int:
     if not table_id:
         print("Run scripts/setup_feishu_tables.py first", file=sys.stderr)
         return 1
-    rows = []
-    for label, spec in DEFAULT_PARADIGMS.items():
-        rows.append({
-            "paradigm_id": spec["paradigm_id"],
-            "segmentation_strategy": spec["segmentation_strategy"],
-            "window_sec": spec["window_sec"],
-            "grouping_key": spec.get("grouping_key") or "",
-            "output_naming_pattern": spec["output_naming_pattern"],
-            "needs_averaging": spec["needs_averaging"],
-        })
-    batch_create_records(cfg["base_token"], table_id, rows)
+    base = cfg.get("results_base_token") or cfg.get("base_token", "")
+    rows = [to_paradigm_row(label, spec) for label, spec in DEFAULT_PARADIGMS.items()]
+    batch_create_records(base, table_id, rows)
     print(f"Seeded {len(rows)} paradigm rows")
     return 0
 

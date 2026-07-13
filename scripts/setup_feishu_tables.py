@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,8 +18,17 @@ FIELDS_DIR = ROOT / "config"
 
 
 def main() -> int:
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-token", help="override base_token from config")
+    args = parser.parse_args()
+
+    os.chdir(ROOT)
     cfg = load_config()
-    base = cfg["base_token"]
+    base = args.base_token or cfg.get("results_base_token") or cfg.get("base_token", "")
+    if not base:
+        print("No results_base_token in config", file=sys.stderr)
+        return 1
     schemas = json.loads(SCHEMAS.read_text(encoding="utf-8"))
     existing = {t["name"]: t["id"] for t in list_tables(base)}
     created: dict[str, str] = {}

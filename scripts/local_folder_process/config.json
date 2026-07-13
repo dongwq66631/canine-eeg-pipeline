@@ -1,0 +1,42 @@
+{
+  "input_dir": "D:\\实验数据\\脑电数据",
+  "output_dir": "D:\\实验数据\\脑电数据\\pipeline_output",
+  "recursive": false,
+  "device_label": "brainvision_local",
+  "allow_synthetic_events": false,
+  "skip_channels": ["jiedi", "gnd", "ref", "no", "status", "trigger"],
+  "paradigm_rules": [
+    {"contains": "voice", "paradigm": "音频1"},
+    {"contains": "vep1", "paradigm": "频闪"},
+    {"contains": "vep2", "paradigm": "图片人房子狗"},
+    {"contains": "jingxi", "paradigm": "静息"},
+    {"contains": "rest", "paradigm": "静息"},
+    {"regex": ".*", "paradigm": "静息"}
+  ],
+  "subject_rules": [
+    {"regex": "^([A-Za-z]+)[\\s_]", "group": 1},
+    {"regex": "^(.+?)_", "group": 1}
+  ],
+  "flicker_freqs_hz": [0.5, 1, 1.5, 2],
+  "flicker_freq_snap_tol": 0.05,
+  "flicker_marker_note": "vep1: S+R配对→R{r}S{s}→marker(S)→freq_code→Hz; freq_code=Hz×10",
+  "vep1_pairing_patterns": ["vep1"],
+  "vep1_pair_max_lag_sec": 2.0,
+  "vep2_pairing_patterns": ["vep2"],
+  "vep2_pair_max_lag_sec": 2.0,
+  "vep2_response_map": {
+    "1": "human",
+    "2": "dog",
+    "3": "house",
+    "4": "grating"
+  },
+  "loader_priority": ["brainvision", "canine_default"],
+  "emotion_file_patterns": ["voice", "vedio", "video"],
+  "output_naming": {
+    "clean_suffix": "_clean",
+    "segment_suffix": "_segment",
+    "feature_suffix": "_feature",
+    "emotion_segment_pattern": "{stem}_{emotion}_segment.mat",
+    "emotion_feature_pattern": "{stem}_{emotion}_feature.mat"
+  }
+}
