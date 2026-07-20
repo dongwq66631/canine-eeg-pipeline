@@ -397,8 +397,8 @@ def process_one_file(
             cats = sorted({t.get("category") for t in trials if t.get("category")})
             note += f"; 配对{len(trials)}; 类别={','.join(cats)}"
         elif injection.reason == "embedded_vep3_markers":
-            emos = sorted({str(e[1]) for e in (eeg_data.events or [])})
-            note += f"; 情绪={','.join(emos)}"
+            groups = sorted({str(e[1]) for e in (eeg_data.events or [])})
+            note += f"; 组别={','.join(groups)}"
         notes.append(note)
     if strategy_used == "trial_direct_fixed_window":
         notes.append("无有效event，9s滑窗分段")

@@ -44,16 +44,14 @@ def infer_subject(stem: str, rules: list[dict]) -> str:
 
 
 def is_emotion_file(stem: str, cfg: dict) -> bool:
-    """voice / vedio / video / vep 等情绪范式文件。"""
+    """voice / vedio / video / vep3 等情绪范式文件。"""
     patterns = cfg.get("emotion_file_patterns") or list(DEFAULT_EMOTION_FILE_PATTERNS)
     name = stem.lower()
-    # 纯 vep1=频闪、vep2=图片类别：不当作情绪文件命名
+    # 带日期的 vep/vep1/vep2 → 图片2（物种×情绪），按情绪组命名
+    if re.search(r"vep\d*_20\d{2}", name):
+        return True
+    # 经典无日期 vep1=频闪、vep2=图片类别：不当作情绪命名
     if "vep1" in name or "vep2" in name:
-        # bonnie_vep1 / becca_vep 在飞书「图片2」下仍按情绪命名；文件名含 vep1/vep2 时
-        # 仅当规则显式包含 "vep" 且飞书 paradigm 已标情绪时由 task_from_feishu 覆盖
-        if any(p.lower() == "vep" for p in patterns) and ("vep1" in name or "vep2" in name):
-            # keep False for classic vep1/vep2 image/flicker unless forced
-            pass
         return False
     return any(p.lower() in name for p in patterns)
 
@@ -69,7 +67,7 @@ def output_loaded_name(stem: str) -> str:
 def output_segment_name(stem: str, group_key: str | None, *, emotion_file: bool) -> str:
     """
     统一分段命名：
-    - 情绪文件（voice/vedio/video）：{stem}_{emotion}_segment.mat
+    - 情绪文件（voice/vedio/video/vep3）：{stem}_{emotion}_segment.mat
     - 其他单组：{stem}_segment.mat
     - 其他多组：{stem}_{group}_segment.mat
     """
@@ -89,10 +87,15 @@ def output_feature_name(segment_name: str) -> str:
 
 
 def task_from_path(path: Path, cfg: dict) -> dict:
+    from events import is_vep3_paradigm
+
     stem = path.stem
     safe_stem = file_stem(path)
     paradigm = infer_paradigm(stem, cfg.get("paradigm_rules") or [])
     subject = infer_subject(stem, cfg.get("subject_rules") or [])
+    emotion = is_emotion_file(stem, cfg) or is_vep3_paradigm(paradigm) or paradigm in (
+        "音频1", "音频2-换新素材", "音频2", "视频",
+    )
     return {
         "record_id": safe_stem,
         "subject": subject,
@@ -101,7 +104,7 @@ def task_from_path(path: Path, cfg: dict) -> dict:
         "attachments": [{"name": path.name}],
         "task_meta": {"source_path": str(path), "stem": stem, "safe_stem": safe_stem},
         "safe_stem": safe_stem,
-        "emotion_file": is_emotion_file(stem, cfg),
+        "emotion_file": emotion,
     }
 
 

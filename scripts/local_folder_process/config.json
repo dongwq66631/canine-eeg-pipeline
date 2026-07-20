@@ -9,6 +9,7 @@
     {"contains": "voice", "paradigm": "音频1"},
     {"contains": "video", "paradigm": "视频"},
     {"contains": "vedio", "paradigm": "视频"},
+    {"regex": "vep\\d*_20\\d{2}", "paradigm": "图片2-人、狗情绪"},
     {"contains": "vep1", "paradigm": "频闪"},
     {"contains": "vep2", "paradigm": "图片人房子狗"},
     {"contains": "vep", "paradigm": "图片2-人、狗情绪"},
