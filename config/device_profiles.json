@@ -117,5 +117,11 @@
     "active_channel_count": 8,
     "total_channels_seen": 8,
     "detection": "auto_from_sample"
+  },
+  "BP-LiveAmp": {
+    "empty_channels": [],
+    "active_channel_count": 8,
+    "total_channels_seen": 8,
+    "detection": "auto_from_sample"
   }
 }

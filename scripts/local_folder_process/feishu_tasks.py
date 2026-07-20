@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ EEG_ATTACHMENT_SUFFIXES = (
     ".gdf",
 )
 
+SIDECAR_SUFFIXES = (".eeg", ".vmrk", ".csv", ".txt", ".mat")
+
 TASK_FIELD_NAMES = [
     "日期",
     "实验范式",
@@ -35,6 +38,15 @@ TASK_FIELD_NAMES = [
     "实验采集设备",
     "原始数据连接",
 ]
+
+TASK_FIELD_IDS = {
+    "processed": "fldLsUNN5C",
+    "segment": "fldIHicm4H",
+    "feature": "fld4UR7dFj",
+    "usable": "fldi6w7Dro",
+    "report": "fldY1CDUfm",
+    "qc_score": "fldisxVh0K",
+}
 
 
 def load_feishu_config(config_path: Path | None = None) -> dict[str, str]:
@@ -98,32 +110,60 @@ def fetch_tasks_for_date(
         raise ValueError(f"invalid date: {date_str!r}")
 
     tasks: list[dict] = []
-    page_token = None
+    offset = 0
+    page_size = 200
+    filter_json = {
+        "logic": "and",
+        "conditions": [["日期", "==", f"ExactDate({target})"]],
+    }
     while True:
-        kwargs: dict[str, Any] = {
-            "base_token": feishu_cfg["task_base_token"],
-            "table_id": feishu_cfg["task_table_id"],
-            "field_names": TASK_FIELD_NAMES,
-            "limit": 200,
-        }
-        if page_token:
-            kwargs["page_token"] = page_token
-        payload = list_records(**kwargs)
+        payload = list_records(
+            base_token=feishu_cfg["task_base_token"],
+            table_id=feishu_cfg["task_table_id"],
+            field_names=TASK_FIELD_NAMES,
+            limit=page_size,
+            offset=offset,
+            filter_json=filter_json,
+        )
         data = payload.get("data", {})
-        for record_id, row in zip(data.get("record_id_list") or [], data.get("data") or []):
+        ids = data.get("record_id_list") or []
+        rows = data.get("data") or []
+        if not ids:
+            break
+        for record_id, row in zip(ids, rows):
             task = _row_to_task(record_id, row, TASK_FIELD_NAMES)
             if task is None and require_attachments:
                 continue
-            row_date = normalize_date(str((row[0] if row else "") or ""))
-            if row_date != target:
-                continue
             if task is None:
                 continue
+            # Keep date normalized on task
+            task["date"] = target
             tasks.append(task)
-        page_token = data.get("page_token")
-        if not data.get("has_more") or not page_token:
+        if not data.get("has_more"):
+            break
+        offset += len(ids)
+        if len(ids) == 0:
             break
     return tasks
+
+
+def fetch_tasks_for_date_range(
+    start_date: str,
+    end_date: str,
+    *,
+    feishu_cfg: dict[str, str] | None = None,
+) -> list[dict]:
+    """Inclusive date range YYYY-MM-DD."""
+    start = normalize_date(start_date)
+    end = normalize_date(end_date)
+    start_dt = datetime.strptime(start, "%Y-%m-%d")
+    end_dt = datetime.strptime(end, "%Y-%m-%d")
+    out: list[dict] = []
+    cur = start_dt
+    while cur <= end_dt:
+        out.extend(fetch_tasks_for_date(cur.strftime("%Y-%m-%d"), feishu_cfg=feishu_cfg))
+        cur += timedelta(days=1)
+    return out
 
 
 def pick_eeg_attachment(attachments: list[dict]) -> dict | None:
@@ -142,21 +182,50 @@ def pick_eeg_attachment(attachments: list[dict]) -> dict | None:
     return attachments[0]
 
 
+def download_task_attachments(
+    task: dict,
+    download_root: Path,
+    *,
+    feishu_cfg: dict[str, str] | None = None,
+) -> Path:
+    """Download primary EEG + BrainVision sidecars (.eeg/.vmrk) into record folder."""
+    feishu_cfg = feishu_cfg or DEFAULT_FEISHU
+    dest = download_root / task["record_id"]
+    dest.mkdir(parents=True, exist_ok=True)
+    attachments = task.get("attachments") or []
+    primary = pick_eeg_attachment(attachments)
+    if primary is None:
+        raise ValueError(f"no attachment for task {task.get('record_id')}")
+
+    primary_stem = Path(primary.get("name") or "").stem.lower()
+    saved_primary: Path | None = None
+    for att in attachments:
+        name = att.get("name") or ""
+        ext = Path(name).suffix.lower()
+        stem = Path(name).stem.lower()
+        is_primary = att.get("file_token") == primary.get("file_token")
+        is_sidecar = ext in SIDECAR_SUFFIXES and stem == primary_stem
+        if not (is_primary or is_sidecar):
+            continue
+        path = download_attachment(
+            feishu_cfg["task_base_token"],
+            feishu_cfg["task_table_id"],
+            task["record_id"],
+            att["file_token"],
+            dest,
+        )
+        if is_primary:
+            saved_primary = path
+    if saved_primary is None:
+        raise ValueError(f"failed to download primary for {task.get('record_id')}")
+    return saved_primary
+
+
 def download_task_attachment(
     task: dict,
     download_root: Path,
     *,
     feishu_cfg: dict[str, str] | None = None,
 ) -> Path:
-    feishu_cfg = feishu_cfg or DEFAULT_FEISHU
-    att = pick_eeg_attachment(task.get("attachments") or [])
-    if att is None:
-        raise ValueError(f"no attachment for task {task.get('record_id')}")
-    dest = download_root / task["record_id"]
-    return download_attachment(
-        feishu_cfg["task_base_token"],
-        feishu_cfg["task_table_id"],
-        task["record_id"],
-        att["file_token"],
-        dest,
-    )
+    """Backward-compatible: download primary (+sidecars) and return primary path."""
+    return download_task_attachments(task, download_root, feishu_cfg=feishu_cfg)

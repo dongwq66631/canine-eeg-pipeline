@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-DEFAULT_EMOTION_FILE_PATTERNS = ("voice", "vedio", "video")
+DEFAULT_EMOTION_FILE_PATTERNS = ("voice", "vedio", "video", "vep")
 
 
 def safe_name(s: str) -> str:
@@ -44,9 +44,17 @@ def infer_subject(stem: str, rules: list[dict]) -> str:
 
 
 def is_emotion_file(stem: str, cfg: dict) -> bool:
-    """voice / vedio / video 等情绪范式文件。"""
+    """voice / vedio / video / vep 等情绪范式文件。"""
     patterns = cfg.get("emotion_file_patterns") or list(DEFAULT_EMOTION_FILE_PATTERNS)
     name = stem.lower()
+    # 纯 vep1=频闪、vep2=图片类别：不当作情绪文件命名
+    if "vep1" in name or "vep2" in name:
+        # bonnie_vep1 / becca_vep 在飞书「图片2」下仍按情绪命名；文件名含 vep1/vep2 时
+        # 仅当规则显式包含 "vep" 且飞书 paradigm 已标情绪时由 task_from_feishu 覆盖
+        if any(p.lower() == "vep" for p in patterns) and ("vep1" in name or "vep2" in name):
+            # keep False for classic vep1/vep2 image/flicker unless forced
+            pass
+        return False
     return any(p.lower() in name for p in patterns)
 
 
@@ -99,6 +107,8 @@ def task_from_path(path: Path, cfg: dict) -> dict:
 
 def task_from_feishu(path: Path, feishu_task: dict, cfg: dict) -> dict:
     """Build a process task using Feishu table fields, with filename fallbacks."""
+    from events import is_vep3_paradigm
+
     stem = path.stem
     safe_stem = file_stem(path)
     rules = cfg.get("paradigm_rules") or []
@@ -107,7 +117,14 @@ def task_from_feishu(path: Path, feishu_task: dict, cfg: dict) -> dict:
     paradigm_list = feishu_task.get("paradigm") or []
     if isinstance(paradigm_list, str):
         paradigm_list = [paradigm_list]
-    paradigm = paradigm_list[0] if paradigm_list else infer_paradigm(stem, rules)
+    # Prefer stimulus paradigms over resting when multi-select
+    prefer = ("图片2", "音频", "视频", "频闪", "图片人", "图片1")
+    chosen = None
+    for p in paradigm_list:
+        if any(k in str(p) for k in prefer):
+            chosen = p
+            break
+    paradigm = chosen or (paradigm_list[0] if paradigm_list else infer_paradigm(stem, rules))
 
     subject = (feishu_task.get("subject") or "").strip() or infer_subject(stem, subject_rules)
     device = (feishu_task.get("device") or "").strip() or cfg.get("device_label") or "local"
@@ -122,6 +139,10 @@ def task_from_feishu(path: Path, feishu_task: dict, cfg: dict) -> dict:
     if feishu_task.get("date") is not None:
         task_meta.setdefault("日期", feishu_task.get("date"))
 
+    emotion = is_emotion_file(stem, cfg) or is_vep3_paradigm(paradigm) or paradigm in (
+        "音频1", "音频2-换新素材", "音频2", "视频",
+    )
+
     return {
         "record_id": feishu_task.get("record_id") or safe_stem,
         "subject": subject.replace(" ", "_"),
@@ -130,5 +151,5 @@ def task_from_feishu(path: Path, feishu_task: dict, cfg: dict) -> dict:
         "attachments": feishu_task.get("attachments") or [{"name": path.name}],
         "task_meta": task_meta,
         "safe_stem": safe_stem,
-        "emotion_file": is_emotion_file(stem, cfg),
+        "emotion_file": emotion,
     }

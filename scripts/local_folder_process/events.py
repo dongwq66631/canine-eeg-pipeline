@@ -21,6 +21,69 @@ MARKER_START = {
 }
 IMAGE_CATEGORIES = tuple(MARKER_START.keys())
 
+# vep3.py（图片2-人、狗情绪）：物种×情绪 marker，按情绪分组
+# human happy=11 neutral=12 threatening=13; dog happy=21 neutral=22 threatening=23
+VEP3_MARKERS = {
+    11: "happy",
+    12: "neutral",
+    13: "threatening",
+    21: "happy",
+    22: "neutral",
+    23: "threatening",
+    # 部分 gtech 记录 dog 侧误打成 10/9/8（见 becca_vep 实测 block 序）
+    10: "happy",
+    9: "neutral",
+    8: "threatening",
+}
+VEP3_SPECIES_EMOTION = {
+    11: ("human", "happy"),
+    12: ("human", "neutral"),
+    13: ("human", "threatening"),
+    21: ("dog", "happy"),
+    22: ("dog", "neutral"),
+    23: ("dog", "threatening"),
+    10: ("dog", "happy"),
+    9: ("dog", "neutral"),
+    8: ("dog", "threatening"),
+}
+VEP3_CONTROL_MARKERS = {100, 200, 250, 255}  # baseline / block / recovery / end
+VEP3_EMOTIONS = ("happy", "neutral", "threatening")
+# 分段/特征分组：人/狗 × 情绪（与输出文件名一致）
+VEP3_GROUPS = (
+    "human_happy",
+    "dog_happy",
+    "human_neutral",
+    "dog_neutral",
+    "human_threatening",
+    "dog_threatening",
+)
+# gtech loader 会把 11–14 先解成音频名；仅 11–14 会变字符串，故映射为人侧
+VEP3_AUDIO_STRING_REMAP = {
+    "happy": "happy",
+    "fear": "neutral",
+    "angry": "threatening",
+    "anger": "threatening",
+    "curious": "neutral",
+    "neutral": "neutral",
+    "threatening": "threatening",
+}
+VEP3_AUDIO_STRING_TO_GROUP = {
+    "happy": "human_happy",
+    "fear": "human_neutral",
+    "angry": "human_threatening",
+    "anger": "human_threatening",
+    "curious": "human_neutral",
+    "neutral": "human_neutral",
+    "threatening": "human_threatening",
+    "human_happy": "human_happy",
+    "human_neutral": "human_neutral",
+    "human_threatening": "human_threatening",
+    "dog_happy": "dog_happy",
+    "dog_neutral": "dog_neutral",
+    "dog_threatening": "dog_threatening",
+}
+VEP3_PARADIGM_ALIASES = ("图片2-人、狗情绪", "图片2", "vep3", "人狗情绪")
+
 # 频闪真实刺激频率 (Hz)；freq_code = Hz × 10 → 5→0.5, 10→1, 15→1.5, 20→2
 DEFAULT_FLICKER_FREQS_HZ = (0.5, 1.0, 1.5, 2.0)
 DEFAULT_FLICKER_FREQ_SNAP_TOL = 0.05
@@ -203,6 +266,50 @@ def normalize_wired_audio1_events(events: list) -> list[tuple[float, str]]:
     return out
 
 
+def is_vep3_paradigm(paradigm: str) -> bool:
+    p = str(paradigm or "").strip()
+    if p in VEP3_PARADIGM_ALIASES:
+        return True
+    return "图片2" in p and ("情绪" in p or "狗" in p)
+
+
+def _species_emotion_group(species: str, emotion: str) -> str:
+    return f"{species}_{emotion}"
+
+
+def normalize_vep3_emotion_events(events: list) -> list[tuple[float, str]]:
+    """vep3.py: marker → species_emotion group (e.g. human_happy); skip control codes.
+
+    gtech loader 将 11–14 解成 happy/fear/angry 字符串（人侧）；狗侧多为 21–23 或 10/9/8 整型。
+    """
+    out: list[tuple[float, str]] = []
+    for onset, label in _iter_onset_label(events):
+        if isinstance(label, str):
+            key = label.lower().strip().replace("-", "_").replace(" ", "_")
+            group = VEP3_AUDIO_STRING_TO_GROUP.get(key)
+            if group:
+                out.append((onset, group))
+                continue
+            # "human/happy" or "dog_neutral" already handled; try species/emotion split
+            if "/" in key:
+                sp, em = key.split("/", 1)
+                em = VEP3_AUDIO_STRING_REMAP.get(em, em)
+                if sp in ("human", "dog") and em in VEP3_EMOTIONS:
+                    out.append((onset, _species_emotion_group(sp, em)))
+                    continue
+        try:
+            code = int(label)
+        except (TypeError, ValueError):
+            continue
+        if code in VEP3_CONTROL_MARKERS:
+            continue
+        pair = VEP3_SPECIES_EMOTION.get(code)
+        if pair:
+            out.append((onset, _species_emotion_group(pair[0], pair[1])))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
 def apply_embedded_events(
     eeg_data,
     paradigm: str,
@@ -260,7 +367,11 @@ def apply_embedded_events(
         norm = normalize_wired_image_events(existing)
         if norm:
             return norm, "embedded_image_markers", None
-    elif paradigm == "音频1":
+    elif is_vep3_paradigm(paradigm):
+        norm = normalize_vep3_emotion_events(existing)
+        if norm:
+            return norm, "embedded_vep3_markers", None
+    elif paradigm in ("音频1", "音频2-换新素材", "音频2", "视频"):
         norm = normalize_wired_audio1_events(existing)
         if len(norm) >= 1 and len({e[1] for e in norm}) >= 1:
             return norm, "embedded_audio_markers", None

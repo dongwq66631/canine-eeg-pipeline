@@ -92,6 +92,10 @@ def list_records(
     field_names: list[str] | None = None,
     limit: int = 200,
     page_token: str | None = None,
+    offset: int | None = None,
+    filter_json: str | dict | None = None,
+    sort_json: str | list | None = None,
+    view_id: str | None = None,
 ) -> dict:
     cmd = [
         "lark-cli", "base", "+record-list",
@@ -102,6 +106,28 @@ def list_records(
     ]
     if page_token:
         cmd += ["--page-token", page_token]
+    if offset is not None:
+        cmd += ["--offset", str(int(offset))]
+    if view_id:
+        cmd += ["--view-id", view_id]
+    if filter_json is not None:
+        if isinstance(filter_json, (dict, list)):
+            cache_dir = Path.cwd() / "data" / "cache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = cache_dir / "record_list_filter.json"
+            cache_path.write_text(json.dumps(filter_json, ensure_ascii=False), encoding="utf-8")
+            cmd += ["--filter-json", f"@{_relative_to_cwd(cache_path)}"]
+        else:
+            cmd += ["--filter-json", str(filter_json)]
+    if sort_json is not None:
+        if isinstance(sort_json, (dict, list)):
+            cache_dir = Path.cwd() / "data" / "cache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = cache_dir / "record_list_sort.json"
+            cache_path.write_text(json.dumps(sort_json, ensure_ascii=False), encoding="utf-8")
+            cmd += ["--sort-json", f"@{_relative_to_cwd(cache_path)}"]
+        else:
+            cmd += ["--sort-json", str(sort_json)]
     for name in field_names or []:
         cmd += ["--field-id", name]
     return _run(cmd)

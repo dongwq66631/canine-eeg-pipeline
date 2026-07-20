@@ -28,7 +28,7 @@ from canine_eeg.stimulus_log_image import inject_image_events
 
 from loaders import load_eeg
 from channels import apply_to_eegdata, remap_channel_list, reorder_2d, reorder_3d
-from events import IMAGE_CATEGORIES, apply_embedded_events
+from events import IMAGE_CATEGORIES, apply_embedded_events, is_vep3_paradigm
 from naming import (
     file_stem,
     output_clean_name,
@@ -44,7 +44,9 @@ PIPELINE_VERSION = "local_folder_v2"
 
 
 def _local_paradigm_cfg(paradigm: str, base: dict) -> dict:
-    """本地有线数据：图片 ERP -200~+800ms，五类刺激。"""
+    """本地有线数据：图片 ERP -200~+800ms；vep3 按物种×情绪 1.5s 试次窗。"""
+    from events import VEP3_GROUPS, is_vep3_paradigm
+
     cfg = dict(base)
     if paradigm == "图片人房子狗":
         erp = dict(cfg.get("erp_analysis") or {})
@@ -62,8 +64,35 @@ def _local_paradigm_cfg(paradigm: str, base: dict) -> dict:
         })
         cfg["erp_analysis"] = erp
         cfg["grouping_key"] = "category"
+    elif is_vep3_paradigm(paradigm):
+        # vep3.py: STIM_DUR=1.5s，按 human/dog × emotion 六组分段 + ERP
+        cfg["segmentation_strategy"] = "trial_direct"
+        cfg["window_sec"] = 1.5
+        cfg["grouping_key"] = "emotion"
+        erp = dict(cfg.get("erp_analysis") or {})
+        erp.update({
+            "enabled": True,
+            "strategy": "erp_locked",
+            "epoch_pre_sec": 0.2,
+            "epoch_post_sec": 0.8,
+            "baseline": (-0.2, 0.0),
+            "categories": list(VEP3_GROUPS),
+            "grouping_key": "emotion",
+            "peaks": ["P100", "N100"],
+            "p100_window_ms": (60, 120),
+            "n100_window_ms": (80, 150),
+        })
+        cfg["erp_analysis"] = erp
+    elif paradigm in ("音频1", "音频2-换新素材", "音频2", "视频"):
+        cfg["grouping_key"] = "emotion"
+        cfg["segmentation_strategy"] = "trial_direct"
+        cfg["window_sec"] = float(cfg.get("window_sec") or 9.0)
     elif paradigm == "频闪":
         cfg["grouping_key"] = "flicker_freq"
+    elif paradigm in ("睡觉", "睡眠静息", "吃饭静息", "叫名字静息"):
+        cfg["grouping_key"] = None
+        cfg["segmentation_strategy"] = "trial_direct"
+        cfg["window_sec"] = float(cfg.get("window_sec") or 9.0)
     return cfg
 
 
@@ -109,11 +138,25 @@ def _inject_events(
             from canine_eeg.stimulus_log import InjectedEvents
             return InjectedEvents(events=embedded, match=None, reason=emb_reason)
 
+    if use_embedded and paradigm in ("音频2-换新素材", "音频2", "视频"):
+        emos = {e[1] for e in embedded}
+        if len(embedded) >= 1 and len(emos) >= 1:
+            eeg_data.events = embedded
+            from canine_eeg.stimulus_log import InjectedEvents
+            return InjectedEvents(events=embedded, match=None, reason=emb_reason)
+
+    if use_embedded and is_vep3_paradigm(paradigm):
+        emos = {e[1] for e in embedded}
+        if len(embedded) >= 1 and len(emos) >= 1:
+            eeg_data.events = embedded
+            from canine_eeg.stimulus_log import InjectedEvents
+            return InjectedEvents(events=embedded, match=None, reason=emb_reason)
+
     task_meta = task.get("task_meta")
-    if paradigm == "音频1":
+    if paradigm in ("音频1", "音频2-换新素材", "音频2", "视频"):
         return inject_audio1_events(
             eeg_data,
-            paradigm=paradigm,
+            paradigm="音频1",
             raw_filename=fname,
             task_meta=task_meta,
             allow_synthetic_fallback=allow_synthetic_events,
@@ -339,6 +382,7 @@ def process_one_file(
         "embedded_flicker_markers",
         "embedded_image_markers",
         "embedded_audio_markers",
+        "embedded_vep3_markers",
         "vep1_rs_paired",
         "vep2_rs_paired",
     ):
@@ -352,6 +396,9 @@ def process_one_file(
             trials = meta.get("vep2_pairing") or []
             cats = sorted({t.get("category") for t in trials if t.get("category")})
             note += f"; 配对{len(trials)}; 类别={','.join(cats)}"
+        elif injection.reason == "embedded_vep3_markers":
+            emos = sorted({str(e[1]) for e in (eeg_data.events or [])})
+            note += f"; 情绪={','.join(emos)}"
         notes.append(note)
     if strategy_used == "trial_direct_fixed_window":
         notes.append("无有效event，9s滑窗分段")

@@ -7,10 +7,14 @@
   "skip_channels": ["jiedi", "gnd", "ref", "no", "status", "trigger"],
   "paradigm_rules": [
     {"contains": "voice", "paradigm": "音频1"},
+    {"contains": "video", "paradigm": "视频"},
+    {"contains": "vedio", "paradigm": "视频"},
     {"contains": "vep1", "paradigm": "频闪"},
     {"contains": "vep2", "paradigm": "图片人房子狗"},
+    {"contains": "vep", "paradigm": "图片2-人、狗情绪"},
     {"contains": "jingxi", "paradigm": "静息"},
     {"contains": "rest", "paradigm": "静息"},
+    {"contains": "sleep", "paradigm": "睡觉"},
     {"regex": ".*", "paradigm": "静息"}
   ],
   "subject_rules": [
@@ -31,7 +35,7 @@
     "4": "grating"
   },
   "loader_priority": ["brainvision", "canine_default"],
-  "emotion_file_patterns": ["voice", "vedio", "video"],
+  "emotion_file_patterns": ["voice", "vedio", "video", "vep"],
   "output_naming": {
     "clean_suffix": "_clean",
     "segment_suffix": "_segment",
