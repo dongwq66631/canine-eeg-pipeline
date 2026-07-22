@@ -258,6 +258,23 @@ def verify_correction_quality(eeg_before: np.ndarray, eeg_after: np.ndarray, fs:
     }
 
 
+def _mask_to_annotations(mask: np.ndarray, fs: float) -> tuple[list[float], list[float]]:
+    """Convert a per-sample boolean mask into (onsets, durations) in seconds for MNE annotations."""
+    if mask is None or mask.size == 0:
+        return [], []
+    m = np.asarray(mask, dtype=bool)
+    edges = np.diff(m.astype(int))
+    starts = list(np.where(edges == 1)[0] + 1)
+    ends = list(np.where(edges == -1)[0] + 1)
+    if m[0]:
+        starts = [0] + starts
+    if m[-1]:
+        ends = ends + [m.size]
+    onsets = [s / fs for s in starts]
+    durations = [(e - s) / fs for s, e in zip(starts, ends)]
+    return onsets, durations
+
+
 def run_ica_if_possible(eeg: np.ndarray, fs: float, ch_names: list[str], bad_mask_time: np.ndarray) -> tuple[np.ndarray, list[int]]:
     n_ch = eeg.shape[0]
     if n_ch < 4:
@@ -268,8 +285,16 @@ def run_ica_if_possible(eeg: np.ndarray, fs: float, ch_names: list[str], bad_mas
     info = mne.create_info(ch_names, fs, "eeg")
     raw = mne.io.RawArray(eeg * 1e-6, info, verbose=False)
     ica = mne.preprocessing.ICA(n_components=n_comp, method="infomax", random_state=42, max_iter=400)
+    # 修复：之前 bad_mask_time 参数被接收却从未使用 —— ICA 在含坏段的整段上 fit，
+    # 坏段会污染 ICA 基。现在把坏段时间标为 annotation，fit 时剔除，apply 时仍作用于全段。
+    fit_kwargs: dict[str, Any] = {}
+    if bad_mask_time is not None and bool(np.any(bad_mask_time)):
+        onsets, durations = _mask_to_annotations(bad_mask_time, fs)
+        if onsets:
+            raw.set_annotations(mne.Annotations(onsets, durations, ["bad_motion"] * len(onsets), orig_time=None))
+            fit_kwargs["reject_by_annotation"] = "omit"
     try:
-        ica.fit(raw)
+        ica.fit(raw, **fit_kwargs)
     except Exception:
         return eeg, []
     sources = ica.get_sources(raw).get_data()
@@ -495,6 +520,36 @@ def compute_processed_stats(eeg: np.ndarray, fs: float) -> dict[str, float]:
     }
 
 
+def _accel_motion_mask(accel: np.ndarray | None, fs: float, *, hp_hz: float = 1.0, thr_mg: float = 80.0) -> np.ndarray:
+    """从加速度计 (n_axes × n_samples, mg) 估计运动掩码。
+
+    对每轴做 1Hz 高通（去掉重力加速度 DC），再取三轴 RMS 作为运动功率，
+    超过阈值 thr_mg 即判定为运动。无加速度计时返回全 False。
+    """
+    if accel is None or getattr(accel, "size", 0) == 0:
+        return np.zeros(0, dtype=bool)
+    accel = np.asarray(accel, dtype=np.float64)
+    if accel.ndim != 2 or accel.shape[1] == 0:
+        return np.zeros(0, dtype=bool)
+    n = accel.shape[1]
+    try:
+        from scipy.ndimage import binary_dilation
+
+        nyq = fs / 2.0
+        if 0 < hp_hz < nyq:
+            b, a = butter(2, hp_hz / nyq, btype="high")
+            hp_acc = np.array([filtfilt(b, a, ax) for ax in accel])
+        else:
+            hp_acc = accel
+        motion_power = np.sqrt(np.sum(hp_acc**2, axis=0))
+        mask = motion_power > thr_mg
+        if bool(mask.any()):
+            mask = binary_dilation(mask, iterations=max(1, int(fs * 0.1)))
+        return mask
+    except Exception:
+        return np.zeros(n, dtype=bool)
+
+
 def process_eeg(
     data: EEGData,
     *,
@@ -517,13 +572,23 @@ def process_eeg(
         eeg_ref, bad_ch, data.channel_names,
     )
 
+    # 加速度计门控（fix #2）：用 x_dir/y_dir/z_dir 等 IMU 通道估计真实运动，
+    # 并入坏时间掩码，使运动段参与 repair / ICA / ASR。无 IMU 时跳过。
+    accel = getattr(data, "imu_signal", None)
+    accel_mask = _accel_motion_mask(accel, data.fs) if (accel is not None and getattr(accel, "size", 0) > 0) else None
+    if accel_mask is None or accel_mask.size == 0:
+        accel_mask = np.zeros(eeg_interp.shape[1], dtype=bool)
+    accel_motion_ratio = float(accel_mask.mean())
+
     bad_time_150 = mark_bad_time_amplitude_threshold(
         eeg_interp, data.fs, ptp_threshold_uv=amplitude_threshold_uv,
     )
-    eeg_repaired, bad_time_ratio_150 = repair_bad_time_linear(eeg_interp, bad_time_150, data.fs)
+    # 修复步骤使用「幅值坏段 ∪ 加速度计运动段」的并集，避免运动段被当成脑电保留
+    repair_mask = bad_time_150 | accel_mask
+    eeg_repaired, bad_time_ratio_150 = repair_bad_time_linear(eeg_interp, repair_mask, data.fs)
 
     bad_time_win = mark_bad_segments_amplitude_only(eeg_repaired, data.fs)
-    bad_time = bad_time_150 | bad_time_win
+    bad_time = bad_time_150 | bad_time_win | accel_mask
 
     eeg_ica, removed = run_ica_if_possible(
         eeg_repaired, data.fs, data.channel_names, bad_time,
@@ -533,7 +598,17 @@ def process_eeg(
     if verify["correction_status"] == "degraded_raw_fallback":
         eeg_clean = eeg_repaired
 
-    motion_ratio = float(bad_time.mean())
+    # 残差运动（fix #3）：在 clean 数据上用同样准则重算，反映「洗完还剩多少」
+    resid_150 = mark_bad_time_amplitude_threshold(eeg_clean, data.fs, ptp_threshold_uv=amplitude_threshold_uv)
+    resid_win = mark_bad_segments_amplitude_only(eeg_clean, data.fs)
+    resid_bad_time = resid_150 | resid_win
+
+    raw_motion_ratio = float(bad_time.mean())
+    residual_motion_ratio = float(resid_bad_time.mean())
+    interpolated_ratio = float(repair_mask.mean())
+
+    # 评分与 qc 改用 clean 残差（用户要求：分数反映清洗后残留，而非原始污染度）
+    motion_ratio = residual_motion_ratio
     bad_ratio = float(bad_ch.mean())
     snr = float(10 * np.log10(np.var(eeg_clean) / max(np.var(eeg_clean - eeg_repaired), 1e-12)))
     qc = compute_qc_score(motion_ratio, 0.0, snr, bad_ratio, verify["correction_status"])
@@ -558,6 +633,10 @@ def process_eeg(
         "correction": verify,
         "qc_score": qc,
         "motion_ratio": motion_ratio,
+        "raw_motion_ratio": raw_motion_ratio,
+        "residual_motion_ratio": residual_motion_ratio,
+        "accel_motion_ratio": accel_motion_ratio,
+        "interpolated_ratio": interpolated_ratio,
         "bad_channel_ratio": bad_ratio,
         "snr_db": snr,
         **proc_stats,

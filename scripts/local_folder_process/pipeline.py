@@ -303,7 +303,14 @@ def process_one_file(
         "amplitude_repair_method": result["amplitude_repair_method"],
         "bad_time_ratio_150uv": result["bad_time_ratio_150uv"],
         "correction": result["correction"],
-        "qc": {"qc_score": result["qc_score"], "motion_ratio": result["motion_ratio"]},
+        "qc": {
+            "qc_score": result["qc_score"],
+            "motion_ratio": result["motion_ratio"],
+            "residual_motion_ratio": result.get("residual_motion_ratio"),
+            "raw_motion_ratio": result.get("raw_motion_ratio"),
+            "accel_motion_ratio": result.get("accel_motion_ratio"),
+            "interpolated_ratio": result.get("interpolated_ratio"),
+        },
         "paradigm": paradigm,
         "subject_id": subject,
         "segmentation_strategy": strategy_used,
@@ -323,7 +330,17 @@ def process_one_file(
         snr_db=result.get("snr_db", 10.0),
         motion_ratio=float(result.get("motion_ratio", 0.0)),
         paradigm=paradigm,
+        interpolated_ratio=float(result.get("interpolated_ratio", 0.0)),
     )
+    clean_scoring["raw_motion_ratio"] = round(float(result.get("raw_motion_ratio", 0.0)), 4)
+    clean_scoring["raw_motion_ratio_pct"] = round(float(result.get("raw_motion_ratio", 0.0)) * 100, 2)
+    clean_scoring["residual_motion_ratio"] = round(float(result.get("residual_motion_ratio", 0.0)), 4)
+    clean_scoring["residual_motion_ratio_pct"] = round(float(result.get("residual_motion_ratio", 0.0)) * 100, 2)
+    clean_scoring["accel_motion_ratio"] = round(float(result.get("accel_motion_ratio", 0.0)), 4)
+    clean_scoring["accel_motion_ratio_pct"] = round(float(result.get("accel_motion_ratio", 0.0)) * 100, 2)
+    clean_scoring["interpolated_ratio"] = round(float(result.get("interpolated_ratio", 0.0)), 4)
+    clean_scoring["interpolated_ratio_pct"] = round(float(result.get("interpolated_ratio", 0.0)) * 100, 2)
+    clean_scoring["imu_channels"] = list(getattr(eeg_data, "imu_channel_names", []) or [])
 
     grouping_key = paradigm_cfg.get("grouping_key")
     groups = group_segments_by_key(segmented, trial_labels, grouping_key)

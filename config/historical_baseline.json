@@ -1,8 +1,0 @@
-{
-  "status_ratio": {
-    "degraded_raw_fallback": 0.9747899159663865,
-    "partial": 0.025210084033613446
-  },
-  "created_from_run": "run_20260705_015209",
-  "updated_from_run": "run_20260706_094236"
-}

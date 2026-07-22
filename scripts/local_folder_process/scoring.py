@@ -29,6 +29,9 @@ MOTION_RATIO_PENALTY_SCALE = 40.0
 # 范式名直接标记为非 EEG（如陀螺仪）
 NON_EEG_PARADIGM_KEYWORDS = ("陀螺仪", "gyro", "accelerometer", "imu")
 
+# 插值填充占比（被线性插值重建的时间比例）≥0.80 → 数据大部分为假，建议剔除
+INTERPOLATED_RATIO_EXCLUDE = 0.80
+
 SCORING_CRITERIA = {
     "preprocess_qc_formula": "100 - motion_ratio×40 - max(0,10-SNR)×3 - bad_ch_ratio×20; degraded 封顶40",
     "preprocess_qc_cap_on_degraded": 40,
@@ -175,8 +178,14 @@ def assess_non_eeg_suspect(
     paradigm: str = "",
     amplitude_ceiling_uv: float = 100.0,
     delta_floor: float = 0.10,
+    interpolated_ratio: float = 0.0,
 ) -> dict[str, Any]:
-    """标记疑似非 EEG / 饱和数据，供下游直接剔除。"""
+    """标记疑似非 EEG / 饱和数据，供下游直接剔除。
+
+    interpolated_ratio：被线性插值重建的时间占比（=修复掩码的时间占比）。
+    当 ≥ INTERPOLATED_RATIO_EXCLUDE（默认 0.80）时，说明 clean 数据大部分是插值
+    假数据，应整段剔除（解决「残差评分好 ≠ 数据可用」的 R17 悖论）。
+    """
     flags: list[str] = []
     paradigm_text = str(paradigm or "")
     if any(kw in paradigm_text for kw in NON_EEG_PARADIGM_KEYWORDS):
@@ -187,6 +196,8 @@ def assess_non_eeg_suspect(
         flags.append("abnormal_low_delta")
     if motion_ratio >= MOTION_RATIO_SATURATED:
         flags.append("motion_saturated")
+    if interpolated_ratio >= INTERPOLATED_RATIO_EXCLUDE:
+        flags.append("interpolated_saturated")
 
     exclude_recommended = (
         "paradigm_non_eeg" in flags
@@ -198,11 +209,17 @@ def assess_non_eeg_suspect(
             "motion_saturated" in flags
             and median_abs_uv > amplitude_ceiling_uv * 0.8
         )
+        or "interpolated_saturated" in flags
     )
     reason = ""
     if exclude_recommended:
         if "paradigm_non_eeg" in flags:
             reason = "范式为非 EEG（如陀螺仪）"
+        elif "interpolated_saturated" in flags:
+            reason = (
+                f"超过 {int(INTERPOLATED_RATIO_EXCLUDE * 100)}% 时间被线性插值重建，"
+                "clean 数据大部分为假，不可用"
+            )
         elif "motion_saturated" in flags and "abnormal_high_amplitude" in flags:
             reason = "motion 饱和且幅值异常偏高，疑似非 EEG/饱和"
         else:
@@ -345,6 +362,7 @@ def score_clean_eeg(
     snr_db: float = 10.0,
     motion_ratio: float | None = None,
     paradigm: str = "",
+    interpolated_ratio: float = 0.0,
 ) -> dict[str, Any]:
     """
     对 clean_data 打分：坏段占比、坏导占比、时域幅值（中位数）、Delta 占比、频段占比合理性。
@@ -415,6 +433,7 @@ def score_clean_eeg(
         motion_ratio=motion,
         paradigm=paradigm,
         amplitude_ceiling_uv=float(amplitude_qc.get("amplitude_median_ceiling_uv", 100.0)),
+        interpolated_ratio=interpolated_ratio,
     )
     if non_eeg["exclude_recommended"]:
         qc_score = min(qc_score, 40.0)
@@ -541,6 +560,10 @@ def build_qc_breakdown(result: dict[str, Any], *, n_channels: int = 0) -> dict[s
         "low_freq_retention": correction.get("low_freq_retention"),
         "high_freq_reduction": correction.get("high_freq_reduction"),
         "motion_ratio": round(motion, 4),
+        "raw_motion_ratio": round(float(result.get("raw_motion_ratio", 0)), 4),
+        "residual_motion_ratio": round(float(result.get("residual_motion_ratio", 0)), 4),
+        "accel_motion_ratio": round(float(result.get("accel_motion_ratio", 0)), 4),
+        "interpolated_ratio": round(float(result.get("interpolated_ratio", 0)), 4),
         "bad_channel_ratio": round(bad_ch, 4),
         "bad_channels": result.get("bad_channels", []),
         "bad_time_ratio_150uv": result.get("bad_time_ratio_150uv"),

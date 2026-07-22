@@ -1,8 +1,0 @@
-[
-  {"type": "text", "name": "范式ID"},
-  {"type": "text", "name": "分段策略"},
-  {"type": "number", "name": "窗口秒数"},
-  {"type": "text", "name": "分组键"},
-  {"type": "text", "name": "输出命名模式"},
-  {"type": "checkbox", "name": "需要平均"}
-]
